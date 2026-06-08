@@ -899,6 +899,15 @@ class TestCompressionStoreSearch:
         results = store.search(hash_key, "query")
         assert results == []
 
+    def test_search_invalid_json_falls_back_to_plain_text(self, store: CompressionStore):
+        """search() falls back to plain-text chunking if the content is not valid JSON."""
+        original = "not valid json, but matches query well enough to score high"
+        hash_key = store.store(original=original, compressed="[]")
+        results = store.search(hash_key, "not valid json, but matches query well enough to score high")
+        assert len(results) == 1
+        assert results[0]["type"] == "text"
+        assert "matches query well enough" in results[0]["text"]
+
     def test_search_plain_text_returns_matching_chunks(self, store: CompressionStore):
         """search() can find content in Kompress-style plain-text originals."""
         original = (
