@@ -22,6 +22,10 @@ from typing import Any
 from headroom.cache.compression_cache import CompressionCache
 from headroom.cache.prefix_tracker import PrefixCacheTracker
 from headroom.proxy.handlers.anthropic import AnthropicHandlerMixin
+from headroom.proxy.helpers import (
+    restore_frozen_prefix,
+    strict_previous_turn_frozen_count,
+)
 from headroom.proxy.models import ProxyConfig
 from headroom.proxy.modes import PROXY_MODE_CACHE, PROXY_MODE_TOKEN
 from headroom.proxy.server import HeadroomProxy
@@ -182,7 +186,7 @@ def _simulate_mode(turns: int, mode: str) -> ModeBenchmarkResult:
 
         frozen = prefix_tracker.get_frozen_message_count()
         if mode == PROXY_MODE_CACHE:
-            frozen = AnthropicHandlerMixin._strict_previous_turn_frozen_count(messages, frozen)
+            frozen = strict_previous_turn_frozen_count(messages, frozen)
 
         working = messages
         if mode == PROXY_MODE_TOKEN:
@@ -202,7 +206,7 @@ def _simulate_mode(turns: int, mode: str) -> ModeBenchmarkResult:
         if mode == PROXY_MODE_TOKEN:
             comp_cache.update_from_result(messages, forwarded)
         if mode == PROXY_MODE_CACHE:
-            forwarded, _ = AnthropicHandlerMixin._restore_frozen_prefix(
+            forwarded, _ = restore_frozen_prefix(
                 messages, forwarded, frozen_message_count=frozen
             )
 

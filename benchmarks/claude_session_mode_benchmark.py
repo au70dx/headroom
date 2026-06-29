@@ -19,6 +19,7 @@ from headroom.cache.compression_cache import CompressionCache
 from headroom.cache.prefix_tracker import PrefixCacheTracker
 from headroom.pricing.litellm_pricing import get_model_pricing
 from headroom.proxy.handlers.anthropic import AnthropicHandlerMixin
+from headroom.proxy.helpers import restore_frozen_prefix
 from headroom.proxy.models import ProxyConfig
 from headroom.proxy.server import HeadroomProxy
 from headroom.tokenizers import get_tokenizer
@@ -832,12 +833,11 @@ def _apply_mode_to_messages(
                 context=extract_user_query(messages),
                 frozen_message_count=frozen_message_count,
             )
-            if hasattr(AnthropicHandlerMixin, "_restore_frozen_prefix"):
-                result.messages, _ = AnthropicHandlerMixin._restore_frozen_prefix(
-                    messages,
-                    result.messages,
-                    frozen_message_count=frozen_message_count,
-                )
+            result.messages, _ = restore_frozen_prefix(
+                messages,
+                result.messages,
+                frozen_message_count=frozen_message_count,
+            )
             return result.messages
 
         delta = _extract_cache_stable_delta(
@@ -898,7 +898,7 @@ def _apply_mode_to_messages(
     if mode == PROXY_MODE_TOKEN and comp_cache is not None and forwarded != working_messages:
         comp_cache.update_from_result(messages, forwarded)
     if mode == PROXY_MODE_CACHE:
-        forwarded, _ = AnthropicHandlerMixin._restore_frozen_prefix(
+        forwarded, _ = restore_frozen_prefix(
             messages,
             forwarded,
             frozen_message_count=frozen_message_count,

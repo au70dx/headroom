@@ -26,7 +26,11 @@ import httpx
 from headroom.pipeline import PipelineStage, summarize_routing_markers
 from headroom.proxy.auth_mode import classify_auth_mode, classify_client
 from headroom.proxy.compression_decision import CompressionDecision
-from headroom.proxy.helpers import extract_tags
+from headroom.proxy.helpers import (
+    extract_tags,
+    restore_frozen_prefix,
+    strict_previous_turn_frozen_count,
+)
 from headroom.proxy.memory_decision import MemoryDecision
 from headroom.proxy.memory_query import MemoryQuery
 from headroom.proxy.outcome import RequestOutcome
@@ -228,46 +232,6 @@ class AnthropicHandlerMixin:
 
         return messages
 
-    @staticmethod
-    def _strict_previous_turn_frozen_count(
-        messages: list[dict[str, Any]],
-        base_frozen_count: int,
-    ) -> int:
-        """Freeze all prior turns; only the final turn is mutable.
-
-        If the final message is not a user turn, freeze everything.
-        """
-        if not messages:
-            return base_frozen_count
-        final_idx = len(messages) - 1
-        if messages[final_idx].get("role") == "user":
-            return max(base_frozen_count, final_idx)
-        return len(messages)
-
-    @staticmethod
-    def _restore_frozen_prefix(
-        original_messages: list[dict[str, Any]],
-        candidate_messages: list[dict[str, Any]],
-        *,
-        frozen_message_count: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """Force frozen prefix bytes to match the original request exactly."""
-        if frozen_message_count <= 0 or not original_messages:
-            return candidate_messages, 0
-
-        frozen = min(frozen_message_count, len(original_messages))
-        restored = list(candidate_messages)
-
-        # Defensive: if a transform dropped prefix messages, restore them.
-        if len(restored) < frozen:
-            return list(original_messages[:frozen]) + restored, frozen
-
-        changed = 0
-        for idx in range(frozen):
-            if restored[idx] != original_messages[idx]:
-                restored[idx] = original_messages[idx]
-                changed += 1
-        return restored, changed
 
     @staticmethod
     def _extract_cache_stable_delta(
@@ -887,7 +851,7 @@ class AnthropicHandlerMixin:
             prefix_tracker = self.session_tracker_store.get_or_create(session_id, "anthropic")
             frozen_message_count = prefix_tracker.get_frozen_message_count()
             if is_cache_mode(self.config.mode):
-                frozen_message_count = self._strict_previous_turn_frozen_count(
+                frozen_message_count = strict_previous_turn_frozen_count(
                     original_client_messages,
                     frozen_message_count,
                 )
@@ -2519,7 +2483,7 @@ class AnthropicHandlerMixin:
             try:
                 context_limit = self.anthropic_provider.get_context_limit(model)
                 frozen_message_count = (
-                    self._strict_previous_turn_frozen_count(original_messages, 0)
+                    strict_previous_turn_frozen_count(original_messages, 0)
                     if is_cache_mode(self.config.mode)
                     else 0
                 )
