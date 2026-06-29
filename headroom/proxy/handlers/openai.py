@@ -23,6 +23,8 @@ from headroom.proxy.helpers import (
     _headroom_bypass_enabled,
     extract_tags,
     jitter_delay_ms,
+    restore_frozen_prefix,
+    strict_previous_turn_frozen_count,
 )
 from headroom.proxy.stage_timer import StageTimer, emit_stage_timings_log
 from headroom.proxy.ws_session_registry import (
@@ -371,42 +373,6 @@ class OpenAIHandlerMixin:
         """Return True when inbound headers request full passthrough."""
         return _headroom_bypass_enabled(headers)
 
-    @staticmethod
-    def _strict_previous_turn_frozen_count(
-        messages: list[dict[str, Any]],
-        base_frozen_count: int,
-    ) -> int:
-        """Freeze all prior turns in cache mode; only final user turn is mutable."""
-        if not messages:
-            return base_frozen_count
-        final_idx = len(messages) - 1
-        if messages[final_idx].get("role") == "user":
-            return max(base_frozen_count, final_idx)
-        return len(messages)
-
-    @staticmethod
-    def _restore_frozen_prefix(
-        original_messages: list[dict[str, Any]],
-        candidate_messages: list[dict[str, Any]],
-        *,
-        frozen_message_count: int,
-    ) -> tuple[list[dict[str, Any]], int]:
-        """Force frozen prefix bytes to match original request exactly."""
-        if frozen_message_count <= 0 or not original_messages:
-            return candidate_messages, 0
-
-        frozen = min(frozen_message_count, len(original_messages))
-        restored = list(candidate_messages)
-
-        if len(restored) < frozen:
-            return list(original_messages[:frozen]) + restored, frozen
-
-        changed = 0
-        for idx in range(frozen):
-            if restored[idx] != original_messages[idx]:
-                restored[idx] = original_messages[idx]
-                changed += 1
-        return restored, changed
 
     def _compress_openai_responses_live_text_units_with_router(
         self,
@@ -1429,7 +1395,7 @@ class OpenAIHandlerMixin:
 
         openai_frozen_count = openai_prefix_tracker.get_frozen_message_count()
         if is_cache_mode(self.config.mode):
-            openai_frozen_count = self._strict_previous_turn_frozen_count(
+            openai_frozen_count = strict_previous_turn_frozen_count(
                 original_client_messages,
                 openai_frozen_count,
             )
@@ -1629,7 +1595,7 @@ class OpenAIHandlerMixin:
                     )
 
         if is_cache_mode(self.config.mode):
-            optimized_messages, restored_count = self._restore_frozen_prefix(
+            optimized_messages, restored_count = restore_frozen_prefix(
                 original_client_messages,
                 optimized_messages,
                 frozen_message_count=openai_frozen_count,

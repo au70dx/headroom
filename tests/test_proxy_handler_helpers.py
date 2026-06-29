@@ -76,17 +76,22 @@ def test_decode_openai_bearer_payload_handles_missing_and_non_mapping_payloads()
     )
 
 
-def test_openai_handler_prefix_helpers_cover_edge_cases() -> None:
-    assert OpenAIHandlerMixin._strict_previous_turn_frozen_count([], 2) == 2
+def test_proxy_helpers_cover_prefix_frozen_count_and_restore_edge_cases() -> None:
+    from headroom.proxy.helpers import (
+        restore_frozen_prefix,
+        strict_previous_turn_frozen_count,
+    )
+
+    assert strict_previous_turn_frozen_count([], 2) == 2
     assert (
-        OpenAIHandlerMixin._strict_previous_turn_frozen_count(
+        strict_previous_turn_frozen_count(
             [{"role": "assistant"}, {"role": "user"}],
             0,
         )
         == 1
     )
     assert (
-        OpenAIHandlerMixin._strict_previous_turn_frozen_count(
+        strict_previous_turn_frozen_count(
             [{"role": "user"}, {"role": "assistant"}],
             0,
         )
@@ -94,7 +99,7 @@ def test_openai_handler_prefix_helpers_cover_edge_cases() -> None:
     )
 
     original = [{"role": "system", "content": "keep"}, {"role": "user", "content": "hello"}]
-    restored, changed = OpenAIHandlerMixin._restore_frozen_prefix(
+    restored, changed = restore_frozen_prefix(
         original,
         [],
         frozen_message_count=1,
@@ -102,7 +107,7 @@ def test_openai_handler_prefix_helpers_cover_edge_cases() -> None:
     assert restored == [{"role": "system", "content": "keep"}]
     assert changed == 1
 
-    restored, changed = OpenAIHandlerMixin._restore_frozen_prefix(
+    restored, changed = restore_frozen_prefix(
         original,
         [{"role": "system", "content": "changed"}, {"role": "user", "content": "hello"}],
         frozen_message_count=1,

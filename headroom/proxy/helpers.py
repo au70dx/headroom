@@ -2726,6 +2726,46 @@ async def read_request_json_with_bytes(request: Request) -> tuple[dict[str, Any]
     return result, raw
 
 
+def strict_previous_turn_frozen_count(
+    messages: list[dict[str, Any]],
+    base_frozen_count: int,
+) -> int:
+    """Freeze all prior turns; only the final turn is mutable.
+
+    If the final message is not a user turn, freeze everything.
+    """
+    if not messages:
+        return base_frozen_count
+    final_idx = len(messages) - 1
+    if messages[final_idx].get("role") == "user":
+        return max(base_frozen_count, final_idx)
+    return len(messages)
+
+
+def restore_frozen_prefix(
+    original_messages: list[dict[str, Any]],
+    candidate_messages: list[dict[str, Any]],
+    *,
+    frozen_message_count: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """Force frozen prefix bytes to match original request exactly."""
+    if frozen_message_count <= 0 or not original_messages:
+        return candidate_messages, 0
+
+    frozen = min(frozen_message_count, len(original_messages))
+    restored = list(candidate_messages)
+
+    if len(restored) < frozen:
+        return list(original_messages[:frozen]) + restored, frozen
+
+    changed = 0
+    for idx in range(frozen):
+        if restored[idx] != original_messages[idx]:
+            restored[idx] = original_messages[idx]
+            changed += 1
+    return restored, changed
+
+
 def _strip_per_call_annotations(obj: Any) -> Any:
     """Remove annotations that clients mutate between calls in one agent loop.
 
